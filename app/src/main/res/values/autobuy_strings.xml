@@ -1,0 +1,4 @@
+<resources>
+    <string name="autobuy_service_name">FlashBot กดซื้ออัตโนมัติ</string>
+    <string name="autobuy_service_desc">กดปุ่มซื้อ/สั่งซื้อให้อัตโนมัติ หลังจาก FlashBot เปิดหน้าสินค้าตามเวลาที่ตั้งไว้ ไม่ทำงานในช่วงอื่น</string>
+</resources>
