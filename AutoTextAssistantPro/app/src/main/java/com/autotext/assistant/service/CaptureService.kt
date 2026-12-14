@@ -37,6 +37,7 @@ class CaptureService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var w = 0
     private var h = 0
+    private var dpi = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -60,24 +61,51 @@ class CaptureService : Service() {
         return START_NOT_STICKY
     }
 
+    private fun displaySize(): Pair<Int, Int> {
+        val d = getSystemService(DisplayManager::class.java).getDisplay(android.view.Display.DEFAULT_DISPLAY)
+        val p = android.graphics.Point()
+        @Suppress("DEPRECATION") d.getRealSize(p)
+        return p.x to p.y
+    }
+
     private fun setupDisplay() {
-        val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        val b = wm.currentWindowMetrics.bounds
-        w = b.width(); h = b.height()
-        val dpi = resources.displayMetrics.densityDpi
+        val (dw, dh) = displaySize()
+        w = dw; h = dh
+        dpi = resources.displayMetrics.densityDpi
         reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
         vd = projection!!.createVirtualDisplay("auto-text", w, h, dpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader!!.surface, null, null)
     }
 
+    /** เกมส่วนใหญ่เป็นแนวนอน — ถ้าจอหมุนต้องปรับขนาดการจับภาพ ไม่งั้นภาพเพี้ยนและพิกัดแตะผิด */
+    private fun rebuildIfRotated() {
+        val (nw, nh) = displaySize()
+        if (nw == w && nh == h) return
+        w = nw; h = nh
+        val old = reader
+        reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
+        vd?.resize(w, h, dpi)
+        vd?.setSurface(reader!!.surface)
+        try { old?.close() } catch (_: Exception) {}
+        Engine.log("จอหมุน: ปรับการจับภาพเป็น ${w}x${h}")
+    }
+
     private fun grab(): Bitmap? {
-        val img = reader?.acquireLatestImage() ?: return null
+        val before = w to h
+        rebuildIfRotated()
+        val rotated = before != (w to h)
+        var img = reader?.acquireLatestImage()
+        if (img == null && rotated) {
+            // รอเฟรมแรกหลังหมุนจอ เพื่อไม่ให้ใช้ภาพเก่าผิดทิศทาง
+            repeat(12) { if (img == null) { Thread.sleep(50); img = reader?.acquireLatestImage() } }
+        }
+        val im = img ?: return null
         try {
-            val p = img.planes[0]
+            val p = im.planes[0]
             val pad = p.rowStride - p.pixelStride * w
             val full = Bitmap.createBitmap(w + pad / p.pixelStride, h, Bitmap.Config.ARGB_8888)
             full.copyPixelsFromBuffer(p.buffer)
             return if (pad == 0) full else Bitmap.createBitmap(full, 0, 0, w, h)
-        } finally { img.close() }
+        } finally { im.close() }
     }
 
     private fun stopAll() {

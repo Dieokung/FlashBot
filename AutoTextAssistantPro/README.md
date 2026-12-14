@@ -21,7 +21,7 @@
 
 ## วิธี Build ผ่าน GitHub
 1. สร้าง Repository เปล่าบน GitHub
-2. อัปโหลดไฟล์ไปที่ branch `main` (workflow อยู่ที่ `.github/workflows/build-autotext.yml` ของรีโปนี้)
+2. อัปโหลดไฟล์ทั้งหมดในโฟลเดอร์นี้ (รวมโฟลเดอร์ `.github`) ไปที่ branch `main`
 3. เปิดแท็บ **Actions** รอ workflow "Build APK" เสร็จ
 4. ไปที่ **Releases** ดาวน์โหลด `AutoTextAssistantPro.apk` (หรือโหลดจาก Artifacts ในหน้า run)
 

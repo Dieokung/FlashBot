@@ -22,7 +22,7 @@ class TapService : AccessibilityService() {
 
     suspend fun tap(x: Float, y: Float): Boolean = suspendCancellableCoroutine { cont ->
         val path = Path().apply { moveTo(x, y) }
-        val g = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 60)).build()
+        val g = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 90)).build()
         val accepted = dispatchGesture(g, object : GestureResultCallback() {
             override fun onCompleted(d: GestureDescription?) { if (cont.isActive) cont.resume(true) }
             override fun onCancelled(d: GestureDescription?) { if (cont.isActive) cont.resume(false) }

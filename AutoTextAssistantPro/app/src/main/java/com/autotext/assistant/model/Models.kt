@@ -35,7 +35,7 @@ data class Rule(
     val delayMs: Long = 300,
     val cooldownMs: Long = 2000,
     val repeatLimit: Int = 0,
-    val imageThreshold: Double = 0.85,
+    val imageThreshold: Double = 0.8,
     val tap: Boolean = true,
 )
 

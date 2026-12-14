@@ -15,7 +15,7 @@ import java.util.Locale
 
 data class Stats(val scans: Int = 0, val detected: Int = 0, val actions: Int = 0, val procMs: Long = 0, val ocr: Boolean = false, val image: Boolean = false)
 data class RuleHit(val rule: Rule, val box: Bounds)
-data class Analysis(val texts: List<Hit>, val rules: List<RuleHit>)
+data class Analysis(val texts: List<Hit>, val rules: List<RuleHit>, val scores: Map<String, Double> = emptyMap())
 
 object Engine {
     val running = MutableStateFlow(false)
@@ -63,16 +63,20 @@ object Engine {
         val ocrHits = if (active.any { it.texts.isNotEmpty() }) Ocr.read(scaled).map { Hit(it.text, it.box.scaled(1f / scale)) } else emptyList()
         val allText = ocrHits + extra
         val out = ArrayList<RuleHit>()
+        val scores = HashMap<String, Double>()
         for (rule in active.sortedByDescending { it.priority }) {
             val imgs = HashMap<String, Bounds>()
             for (n in rule.images) {
                 val t = loadTpl(n) ?: continue
                 val ts = if (scale < 1f) Bitmap.createScaledBitmap(t, (t.width * scale).toInt().coerceAtLeast(1), (t.height * scale).toInt().coerceAtLeast(1), true) else t
-                TemplateMatcher.find(scaled, ts, rule.imageThreshold)?.let { imgs[n] = it.scaled(1f / scale) }
+                TemplateMatcher.find(scaled, ts, rule.imageThreshold, profile.mode != ScanMode.FAST)?.let { m ->
+                    scores[n] = maxOf(scores[n] ?: 0.0, m.score)
+                    if (m.score >= rule.imageThreshold) imgs[n] = m.box.scaled(1f / scale)
+                }
             }
             Matcher.evaluate(rule, allText, imgs)?.let { out += RuleHit(rule, it) }
         }
-        return Analysis(allText, out)
+        return Analysis(allText, out, scores)
     }
 
     fun requestStopFlag() { running.value = false }
@@ -84,7 +88,7 @@ object Engine {
         running.value = true; status.value = "กำลังสแกน"; stats.value = Stats()
         log("เริ่มทำงาน โปรไฟล์: ${Store.active().name}")
         val startAt = SystemClock.elapsedRealtime()
-        val lastAct = HashMap<String, Long>(); val counts = HashMap<String, Int>(); val warned = HashSet<String>()
+        val lastScoreLog = HashMap<String, Long>(); val lastAct = HashMap<String, Long>(); val counts = HashMap<String, Int>(); val warned = HashSet<String>()
         var lastKey = ""; var lastTapAt = 0L; var errors = 0; var frame: Bitmap? = null
 
         while (isActive && running.value) {
@@ -98,6 +102,10 @@ object Engine {
                 val a11y = TapService.instance?.collectTextHits() ?: emptyList()
                 val res = analyze(f, profile, ::template, a11y)
                 lastFrame.value = f
+                val nowL = SystemClock.elapsedRealtime()
+                for ((n, sc) in res.scores) {
+                    if (nowL - (lastScoreLog[n] ?: -10_000L) > 3000) { lastScoreLog[n] = nowL; log("ภาพ '$n' คะแนนตรงกันสูงสุด ${"%.2f".format(sc)}") }
+                }
                 lastBoxes.value = res.texts.map { it.box to false } + res.rules.map { it.box to true }
                 status.value = "กำลังสแกน"
                 for (rh in res.rules) {

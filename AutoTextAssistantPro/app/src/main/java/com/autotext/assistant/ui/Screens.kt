@@ -166,7 +166,8 @@ fun Recognition() {
                     bmp = b
                     val r = withContext(Dispatchers.Default) { Engine.analyze(b, Store.active(), { Store.loadTemplate(ctx, it) }, emptyList()) }
                     boxes = r.texts.map { it.box to false } + r.rules.map { it.box to true }
-                    info = "ข้อความที่อ่านได้ ${r.texts.size} รายการ | กฎที่ตรงเงื่อนไข: ${r.rules.joinToString { it.rule.name }.ifEmpty { "ไม่มี" }}"
+                    info = "ข้อความที่อ่านได้ ${r.texts.size} รายการ | กฎที่ตรงเงื่อนไข: ${r.rules.joinToString { it.rule.name }.ifEmpty { "ไม่มี" }}" +
+                        r.scores.entries.joinToString(separator = "") { "\nภาพ ${it.key}: คะแนน ${"%.2f".format(it.value)}" }
                 }
             } catch (e: Exception) { info = "ผิดพลาด: ${e.message}" }
             busy = false
@@ -184,16 +185,26 @@ fun Recognition() {
 fun ImageLibrary() {
     val ctx = LocalContext.current; val scope = rememberCoroutineScope()
     val names by Store.templates.collectAsState()
+    val live by Engine.lastFrame.collectAsState()
+    var pending by remember { mutableStateOf<Bitmap?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
             val b = withContext(Dispatchers.IO) { decode(ctx, uri) }
-            if (b != null) withContext(Dispatchers.IO) { Store.saveTemplate(ctx, b, "img_${System.currentTimeMillis()}") }
-            else Engine.log("เปิดภาพต้นแบบไม่สำเร็จ")
+            if (b != null) pending = b else Engine.log("เปิดภาพต้นแบบไม่สำเร็จ")
         }
     }
+    pending?.let { src ->
+        CropDialog(src, onDone = { c ->
+            pending = null
+            scope.launch(Dispatchers.IO) { Store.saveTemplate(ctx, c, "img_${System.currentTimeMillis()}") }
+        }, onCancel = { pending = null })
+    }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Button(onClick = { picker.launch("image/*") }) { Text("เพิ่มภาพต้นแบบจาก Gallery") }
-        Text("ภาพต้นแบบควรเป็นภาพที่ครอปเฉพาะปุ่ม/ไอคอนที่ต้องการหา ขนาดเดียวกับบนหน้าจอจริง", style = MaterialTheme.typography.bodySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { picker.launch("image/*") }) { Text("เพิ่มจาก Gallery") }
+            OutlinedButton(onClick = { pending = live }, enabled = live != null) { Text("ตัดจากเฟรมล่าสุด") }
+        }
+        Text("เลือกภาพแล้วลากกรอบคลุมเฉพาะปุ่ม/ไอคอนในเกม — ใช้ภาพจากเครื่องเดียวกัน/ความละเอียดเดียวกับตอนเล่นจะแม่นที่สุด (\"ตัดจากเฟรมล่าสุด\" ใช้ได้หลังกด Start แล้วสลับไปเกมสักครู่)", style = MaterialTheme.typography.bodySmall)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(names) { n ->
                 val bmp = remember(n) { Store.loadTemplate(ctx, n) }
@@ -236,7 +247,7 @@ fun RuleDialog(init: Rule, templates: List<String>, onSave: (Rule) -> Unit, onDe
                     name = name.ifBlank { "กฎ" }, enabled = enabled, tap = tap, matchMode = mode, logic = logic,
                     texts = texts.lines().map { it.trim() }.filter { it.isNotEmpty() }, images = imgs.toList(),
                     priority = prio.toIntOrNull() ?: 0, delayMs = delayMs.toLongOrNull() ?: 300, cooldownMs = cool.toLongOrNull() ?: 2000,
-                    repeatLimit = rep.toIntOrNull() ?: 0, imageThreshold = (thr.toDoubleOrNull() ?: 0.85).coerceIn(0.5, 0.99),
+                    repeatLimit = rep.toIntOrNull() ?: 0, imageThreshold = (thr.toDoubleOrNull() ?: 0.8).coerceIn(0.5, 0.99),
                 ))
             }) { Text("บันทึก") }
         },
